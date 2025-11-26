@@ -17,24 +17,34 @@ from catboost import CatBoostClassifier
 st.set_page_config(page_title="Multi-Model Violation Detector", page_icon="🛡️", layout="wide")
 
 @st.cache_resource
+# Tambahkan import os di bagian paling atas
+import os 
+
+# ... (kode lainnya) ...
+
+@st.cache_resource
 def load_assets():
-    # Load Scaler (Penting: Semua model harus menggunakan scaler yang sama/kompatibel)
-    scaler = joblib.load('scaler.pkl')
+    # 1. Dapatkan lokasi absolut folder tempat app.py berada
+    current_dir = os.path.dirname(os.path.abspath(__file__))
     
-    # Load 5 Model
+    # 2. Gabungkan lokasi folder dengan nama file
+    scaler_path = os.path.join(current_dir, 'scaler.pkl')
+    
+    # Load Scaler
+    scaler = joblib.load(scaler_path)
+    
+    # Load 5 Model (Gunakan os.path.join juga untuk setiap model)
     models = {}
     try:
-        models['CatBoost'] = joblib.load('catboost_model.pkl')
-        models['LightGBM'] = joblib.load('lgbm_model.pkl')
-        models['Logistic Regression'] = joblib.load('LR_model.pkl')
-        models['SVM'] = joblib.load('SVM_model.pkl')
+        models['CatBoost'] = joblib.load(os.path.join(current_dir, 'catboost_model.pkl'))
+        models['LightGBM'] = joblib.load(os.path.join(current_dir, 'lgbm_model.pkl'))
+        models['Logistic Regression'] = joblib.load(os.path.join(current_dir, 'LR_model.pkl'))
+        models['SVM'] = joblib.load(os.path.join(current_dir, 'SVM_model.pkl'))
         
-        # Asumsi model ke-5 adalah XGBoost (sesuai diskusi sebelumnya)
-        # Jika nama filenya beda, ubah di bawah ini
         try:
-            models['XGBoost'] = joblib.load('xgb_model.pkl') # Atau 'xgboost_model.pkl'
+            models['XGBoost'] = joblib.load(os.path.join(current_dir, 'xgb_model.pkl'))
         except:
-            pass # Skip jika file xgb tidak ada
+            pass 
             
     except Exception as e:
         st.error(f"Error loading model file: {e}")
@@ -179,4 +189,5 @@ if st.button("🔍 Analisis Semua Model", type="primary"):
 
             # Tampilkan Fitur yang diekstrak (untuk debugging/info)
             with st.expander("Lihat Nilai Fitur Ekstraksi"):
+
                 st.json(feature_data)
