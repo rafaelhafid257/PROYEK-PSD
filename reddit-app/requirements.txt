@@ -1,0 +1,10 @@
+streamlit
+pandas
+numpy
+scikit-learn
+catboost
+lightgbm
+xgboost
+sentence-transformers
+joblib
+torch
