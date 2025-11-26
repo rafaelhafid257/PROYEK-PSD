@@ -3,10 +3,11 @@ import pandas as pd
 import numpy as np
 import re
 import joblib
+import os
 from sentence_transformers import SentenceTransformer
 from sklearn.metrics.pairwise import cosine_similarity
 
-# Library khusus model (pastikan terinstall)
+# Library khusus model
 import lightgbm as lgb
 import xgboost as xgb
 from catboost import CatBoostClassifier
@@ -14,41 +15,42 @@ from catboost import CatBoostClassifier
 # ------------------------------------------------------------------------
 # 1. KONFIGURASI & LOAD ASSETS
 # ------------------------------------------------------------------------
-st.set_page_config(page_title="Multi-Model Violation Detector", page_icon="🛡️", layout="wide")
-
-@st.cache_resource
-# Tambahkan import os di bagian paling atas
-import os 
-
-# ... (kode lainnya) ...
+st.set_page_config(page_title="Multi-Model Reddit Classifier", page_icon="🛡️", layout="wide")
 
 @st.cache_resource
 def load_assets():
-    # 1. Dapatkan lokasi absolut folder tempat app.py berada
+    # Dapatkan lokasi absolut folder tempat app.py berada
     current_dir = os.path.dirname(os.path.abspath(__file__))
     
-    # 2. Gabungkan lokasi folder dengan nama file
-    scaler_path = os.path.join(current_dir, 'scaler.pkl')
-    
     # Load Scaler
+    scaler_path = os.path.join(current_dir, 'scaler.pkl')
+    if not os.path.exists(scaler_path):
+        st.error(f"File tidak ditemukan: {scaler_path}")
+        return None, None, None
+        
     scaler = joblib.load(scaler_path)
     
-    # Load 5 Model (Gunakan os.path.join juga untuk setiap model)
+    # Load Models
     models = {}
-    try:
-        models['CatBoost'] = joblib.load(os.path.join(current_dir, 'catboost_model.pkl'))
-        models['LightGBM'] = joblib.load(os.path.join(current_dir, 'lgbm_model.pkl'))
-        models['Logistic Regression'] = joblib.load(os.path.join(current_dir, 'LR_model.pkl'))
-        models['SVM'] = joblib.load(os.path.join(current_dir, 'SVM_model.pkl'))
-        
-        try:
-            models['XGBoost'] = joblib.load(os.path.join(current_dir, 'xgb_model.pkl'))
-        except:
-            pass 
-            
-    except Exception as e:
-        st.error(f"Error loading model file: {e}")
-        return None, None, None
+    model_files = {
+        'CatBoost': 'catboost_model.pkl',
+        'LightGBM': 'lgbm_model.pkl',
+        'Logistic Regression': 'LR_model.pkl',
+        'SVM': 'SVM_model.pkl',
+        'XGBoost': 'xgb_model.pkl'
+    }
+
+    for name, filename in model_files.items():
+        file_path = os.path.join(current_dir, filename)
+        if os.path.exists(file_path):
+            try:
+                models[name] = joblib.load(file_path)
+            except Exception as e:
+                st.warning(f"Gagal memuat model {name}: {e}")
+        else:
+            # Jangan tampilkan error jika XGBoost belum diupload, cukup skip
+            if name != 'XGBoost': 
+                st.warning(f"File model tidak ditemukan: {filename}")
 
     # Load SBERT
     sbert = SentenceTransformer('all-MiniLM-L6-v2')
@@ -96,10 +98,10 @@ def extract_advanced_features(text):
 # 3. UI & LOGIKA UTAMA
 # ------------------------------------------------------------------------
 st.title("🛡️ Multi-Model Reddit Classifier")
-st.markdown("Membandingkan prediksi dari **CatBoost, LightGBM, Logistic Regression, SVM, dan XGBoost**.")
+st.markdown("Membandingkan prediksi dari berbagai model Machine Learning.")
 
 with st.expander("ℹ️ Informasi Fitur"):
-    st.write("Sistem menggunakan SBERT Embedding + 10 Fitur Manual (Panjang teks, kata kunci legal/komersial, dll).")
+    st.write("Sistem menggunakan SBERT Embedding + 10 Fitur Manual.")
 
 col_input1, col_input2 = st.columns(2)
 with col_input1:
@@ -138,56 +140,60 @@ if st.button("🔍 Analisis Semua Model", type="primary"):
             
             df_input = pd.DataFrame([feature_data])
             
-            # Scaling (Penting: urutan kolom harus sama dengan saat training)
+            # Scaling
             try:
                 df_input = df_input.reindex(columns=scaler.feature_names_in_, fill_value=0)
                 X_scaled = scaler.transform(df_input)
             except Exception as e:
-                st.error(f"Error pada Scaling data. Pastikan Scaler cocok dengan fitur. Detail: {e}")
+                st.error(f"Error pada Scaling data. Detail: {e}")
                 st.stop()
 
-            # --- B. Prediksi Loop 5 Model ---
+            # --- B. Prediksi Loop Model ---
             results = []
             
-            for name, model in models.items():
-                try:
-                    # Prediksi Probabilitas (Kelas 1 = Pelanggaran)
-                    prob = model.predict_proba(X_scaled)[0][1]
-                    status = "MELANGGAR" if prob > 0.5 else "AMAN"
-                    color = "red" if prob > 0.5 else "green"
-                    
-                    results.append({
-                        "Model": name,
-                        "Probabilitas": f"{prob:.2%}",
-                        "Status": status,
-                        "Score_Raw": prob 
-                    })
-                except Exception as e:
-                    results.append({"Model": name, "Probabilitas": "Error", "Status": str(e), "Score_Raw": 0})
+            if not models:
+                st.error("Tidak ada model yang berhasil dimuat.")
+            else:
+                for name, model in models.items():
+                    try:
+                        # Prediksi Probabilitas
+                        if hasattr(model, "predict_proba"):
+                            prob = model.predict_proba(X_scaled)[0][1]
+                        else:
+                            # Fallback jika model tidak support probability (misal SVM tanpa probability=True)
+                            pred = model.predict(X_scaled)[0]
+                            prob = 1.0 if pred == 1 else 0.0
+                            
+                        status = "MELANGGAR" if prob > 0.5 else "AMAN"
+                        
+                        results.append({
+                            "Model": name,
+                            "Probabilitas": f"{prob:.2%}",
+                            "Status": status,
+                            "Score_Raw": prob 
+                        })
+                    except Exception as e:
+                        results.append({"Model": name, "Probabilitas": "Error", "Status": "Error", "Score_Raw": 0})
 
-            # --- C. Tampilan Hasil ---
-            
-            # Tampilkan Metrics Berjejer
-            st.divider()
-            st.subheader("📊 Hasil Prediksi")
-            
-            cols = st.columns(len(results))
-            for i, res in enumerate(results):
-                with cols[i]:
-                    st.metric(
-                        label=res["Model"], 
-                        value=res["Probabilitas"], 
-                        delta=res["Status"],
-                        delta_color="inverse" if res["Status"]=="MELANGGAR" else "normal"
-                    )
+                # --- C. Tampilan Hasil ---
+                st.divider()
+                st.subheader("📊 Hasil Prediksi")
+                
+                # Tampilkan Metrics
+                cols = st.columns(len(results))
+                for i, res in enumerate(results):
+                    with cols[i]:
+                        st.metric(
+                            label=res["Model"], 
+                            value=res["Probabilitas"], 
+                            delta=res["Status"],
+                            delta_color="inverse" if res["Status"]=="MELANGGAR" else "normal"
+                        )
 
-            # Tampilkan Dataframe detail
-            st.write("")
-            st.write("### Detail Komparasi")
-            res_df = pd.DataFrame(results).drop(columns=["Score_Raw"])
-            st.table(res_df)
+                st.write("")
+                st.write("### Detail Komparasi")
+                res_df = pd.DataFrame(results).drop(columns=["Score_Raw"])
+                st.table(res_df)
 
-            # Tampilkan Fitur yang diekstrak (untuk debugging/info)
-            with st.expander("Lihat Nilai Fitur Ekstraksi"):
-
-                st.json(feature_data)
+                with st.expander("Lihat Nilai Fitur Ekstraksi"):
+                    st.json(feature_data)
